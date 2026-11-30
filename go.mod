@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/buildpacks/imgutil v0.0.0-20260715132717-40ca3490b49e
 	github.com/containerd/errdefs v1.0.0
-	github.com/josegonzalez/cli-skeleton v0.26.0
+	github.com/josegonzalez/cli-skeleton v0.27.0
 	github.com/mitchellh/cli v1.1.5
 	github.com/moby/docker-image-spec v1.3.1
 	github.com/moby/moby/api v1.57.0
@@ -63,4 +63,5 @@ require (
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
