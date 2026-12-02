@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
 
+bats_require_minimum_version 1.5.0
+
 export SYSTEM_NAME="$(uname -s | tr '[:upper:]' '[:lower:]')"
 export BIN_FILE="build/$SYSTEM_NAME/docker-image-labeler-amd64"
 
@@ -36,7 +38,7 @@ teardown() {
   run $BIN_FILE relabel
   echo "status: $status"
   echo "output: $output"
-  [[ "$status" -eq 1 ]]
+  [[ "$status" -eq 2 ]]
 
   run $BIN_FILE relabel hello-world
   echo "status: $status"
@@ -46,12 +48,12 @@ teardown() {
   run $BIN_FILE relabel hello-world --label
   echo "status: $status"
   echo "output: $output"
-  [[ "$status" -eq 1 ]]
+  [[ "$status" -eq 2 ]]
 
   run $BIN_FILE relabel hello-world --remove-label
   echo "status: $status"
   echo "output: $output"
-  [[ "$status" -eq 1 ]]
+  [[ "$status" -eq 2 ]]
 
   run $BIN_FILE relabel hello-world --label key=value
   echo "status: $status"
@@ -312,4 +314,93 @@ teardown() {
   echo "status: $status"
   echo "output: $output"
   [[ "$status" -eq 0 ]]
+}
+
+@test "[cli] version" {
+  for args in "version" "--version" "-v"; do
+    run $BIN_FILE $args
+    echo "args: $args"
+    echo "status: $status"
+    echo "output: $output"
+    [[ "$status" -eq 0 ]]
+    [[ -n "$output" ]]
+  done
+}
+
+@test "[cli] help" {
+  run $BIN_FILE --help
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"relabel"* ]]
+  [[ "$output" == *"version"* ]]
+
+  for args in "relabel --help" "help relabel"; do
+    run $BIN_FILE $args
+    echo "args: $args"
+    echo "status: $status"
+    echo "output: $output"
+    [[ "$status" -eq 0 ]]
+    for flag in --label --remove-label --no-color --quiet; do
+      [[ "$output" == *"$flag "* ]]
+    done
+    [[ "$output" == *"<image-name>"* ]]
+  done
+}
+
+@test "[cli] relabel accepts existing flags" {
+  run $BIN_FILE relabel --label a=b --remove-label c --quiet --no-color docker-image-labeler/nonexistent:missing
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"Failed to fetch image id"* ]]
+}
+
+@test "[cli] usage errors" {
+  run $BIN_FILE
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"USAGE"* ]]
+
+  run $BIN_FILE relabel hello-world --nonexistent-flag
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"unknown flag"* ]]
+
+  run -127 $BIN_FILE nonexistent-command
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 127 ]]
+  [[ "$output" == *"Unknown command"* ]]
+}
+
+@test "[cli] FORCE_COLOR colors output" {
+  FORCE_COLOR=1 run $BIN_FILE relabel hello-world
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"No labels specified"* ]]
+  [[ "$output" == *$'\e['* ]]
+}
+
+@test "[cli] --no-color disables colors" {
+  FORCE_COLOR=1 run $BIN_FILE relabel hello-world --no-color
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" != *$'\e['* ]]
+
+  FORCE_COLOR=1 run $BIN_FILE --no-color relabel hello-world
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" != *$'\e['* ]]
+
+  FORCE_COLOR=1 NO_COLOR=1 run $BIN_FILE relabel hello-world
+  echo "status: $status"
+  echo "output: $output"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" != *$'\e['* ]]
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/buildpacks/imgutil/local"
@@ -36,12 +35,20 @@ func (c *RelabelCommand) Help() string {
 	return command.CommandHelp(c)
 }
 
-func (c *RelabelCommand) Examples() map[string]string {
-	appName := os.Getenv("CLI_APP_NAME")
-	return map[string]string{
-		"Add a label":            fmt.Sprintf("%s %s --label=label.key=label.value docker/image:latest", appName, c.Name()),
-		"Remove a label":         fmt.Sprintf("%s %s --remove-label=label.key=label.value docker/image:latest", appName, c.Name()),
-		"Add and remove a label": fmt.Sprintf("%s %s --label=new=value --remove-label=old=value docker/image:latest", appName, c.Name()),
+func (c *RelabelCommand) Examples() []command.Example {
+	return []command.Example{
+		{
+			Description: "Add a label",
+			Command:     fmt.Sprintf("%s %s --label=label.key=label.value docker/image:latest", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Remove a label",
+			Command:     fmt.Sprintf("%s %s --remove-label=label.key=label.value docker/image:latest", c.AppName(), c.Name()),
+		},
+		{
+			Description: "Add and remove a label",
+			Command:     fmt.Sprintf("%s %s --label=new=value --remove-label=old=value docker/image:latest", c.AppName(), c.Name()),
+		},
 	}
 }
 
@@ -58,10 +65,6 @@ func (c *RelabelCommand) Arguments() []command.Argument {
 
 func (c *RelabelCommand) AutocompleteArgs() complete.Predictor {
 	return complete.PredictNothing
-}
-
-func (c *RelabelCommand) ParsedArguments(args []string) (map[string]command.Argument, error) {
-	return command.ParseArguments(args, c.Arguments())
 }
 
 func (c *RelabelCommand) FlagSet() *flag.FlagSet {
@@ -82,26 +85,16 @@ func (c *RelabelCommand) AutocompleteFlags() complete.Flags {
 }
 
 func (c *RelabelCommand) Run(args []string) int {
-	flags := c.FlagSet()
-	flags.Usage = func() { c.Ui.Output(c.Help()) }
-	if err := flags.Parse(args); err != nil {
-		c.Ui.Error(err.Error())
-		c.Ui.Error(command.CommandErrorText(c))
-		return 1
-	}
+	return command.Execute(c, args, func(arguments map[string]command.Argument) error {
+		return c.run(arguments)
+	})
+}
 
-	arguments, err := c.ParsedArguments(flags.Args())
-	if err != nil {
-		c.Ui.Error(err.Error())
-		c.Ui.Error(command.CommandErrorText(c))
-		return 1
-	}
-
+func (c *RelabelCommand) run(arguments map[string]command.Argument) error {
 	imageName := arguments["image-name"].StringValue()
 
 	if len(c.addLabels) == 0 && len(c.removeLabels) == 0 {
-		c.Ui.Error("No labels specified\n")
-		return 1
+		return errors.New("No labels specified")
 	}
 
 	dockerClient, err := dockercli.NewClientWithOpts(
@@ -109,41 +102,35 @@ func (c *RelabelCommand) Run(args []string) int {
 		dockercli.WithAPIVersionNegotiation(),
 	)
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed to create docker client: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to create docker client: %s", err.Error())
 	}
 
 	if _, err = dockerClient.ImageInspect(context.Background(), imageName); err != nil {
 		if cerrdefs.IsNotFound(err) {
-			c.Ui.Error(fmt.Sprintf("Failed to fetch image id: %s", err.Error()))
-			return 1
+			return fmt.Errorf("Failed to fetch image id: %s", err.Error())
 		}
 	}
 
 	img, err := local.NewImage(imageName, dockerClient, local.FromBaseImage(imageName))
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed to create docker client: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to create docker client: %s", err.Error())
 	}
 
 	originalImageID, err := img.Identifier()
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed to fetch image id: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to fetch image id: %s", err.Error())
 	}
 
 	inspect, err := dockerClient.ImageInspect(context.Background(), originalImageID.String())
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed to inspect the source image: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to inspect the source image: %s", err.Error())
 	}
 
 	repoTags := inspect.RepoTags
 
 	appendLabels, err := parseNewLabels(c.addLabels)
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed to parse new labels: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to parse new labels: %s", err.Error())
 	}
 
 	alternateTagsLabel := "com.dokku.docker-image-labeler/alternate-tags"
@@ -154,42 +141,37 @@ func (c *RelabelCommand) Run(args []string) int {
 
 	removed, err := removeImageLabels(img, c.removeLabels)
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed removing labels: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed removing labels: %s", err.Error())
 	}
 
 	added, err := addImageLabels(img, appendLabels)
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed removing labels: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed removing labels: %s", err.Error())
 	}
 
 	if !removed && !added {
-		return 0
+		return nil
 	}
 
 	if err := img.Save(); err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed to save image: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to save image: %s", err.Error())
 	}
 
 	newImageID, err := img.Identifier()
 	if err != nil {
-		c.Ui.Error(fmt.Sprintf("Failed to fetch image id: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to fetch image id: %s", err.Error())
 	}
 
 	if newImageID == originalImageID {
-		c.Ui.Error(fmt.Sprintf("New and old image have the same identifier: %s", newImageID))
-		return 1
+		return fmt.Errorf("New and old image have the same identifier: %s", newImageID)
 	}
 
 	if len(repoTags) > 1 {
-		return 0
+		return nil
 	}
 
 	if len(repoTags) == 1 && repoTags[0] != imageName {
-		return 0
+		return nil
 	}
 
 	options := dockercli.ImageRemoveOptions{
@@ -200,13 +182,12 @@ func (c *RelabelCommand) Run(args []string) int {
 	if _, err := dockerClient.ImageRemove(context.Background(), originalImageID.String(), options); err != nil {
 		if cerrdefs.IsConflict(err) {
 			c.Ui.Error(fmt.Sprintf("Warning: Failed to delete old image: %s", err.Error()))
-			return 0
+			return nil
 		}
-		c.Ui.Error(fmt.Sprintf("Failed to delete old image: %s", err.Error()))
-		return 1
+		return fmt.Errorf("Failed to delete old image: %s", err.Error())
 	}
 
-	return 0
+	return nil
 }
 
 func removeImageLabels(img *local.Image, labels []string) (bool, error) {
