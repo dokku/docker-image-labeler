@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/buildpacks/imgutil v0.0.0-20260715132717-40ca3490b49e
 	github.com/containerd/errdefs v1.0.0
-	github.com/josegonzalez/cli-skeleton v0.27.0
+	github.com/josegonzalez/cli-skeleton v0.27.1
 	github.com/mitchellh/cli v1.1.5
 	github.com/moby/docker-image-spec v1.3.1
 	github.com/moby/moby/api v1.57.0
